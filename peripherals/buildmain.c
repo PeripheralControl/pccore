@@ -141,19 +141,30 @@ int main(int argc, char *argv[])
     }
     printf("assign p%02dDAT_I = bi0datout;\n", slot - 1);
 
-    // Add the composite stall and ack lines
+    // Add the composite stall
     printf("\n");
     printf("assign STALL_I = \n");
     for (i = 0; i < slot -1; i++) {
         printf("              p%02dSTALL_O |\n", i);
     }
     printf("              p%02dSTALL_O;\n", i);
+    // Add the composite ACK
     printf("\n");
     printf("assign ACK_I = \n");
     for (i = 0; i < slot -1; i++) {
         printf("              p%02dACK_O |\n", i);
     }
     printf("              p%02dACK_O;\n", i);
+    printf("\n");
+    // Add the interrupt lines
+    // +3 since intr 0,1,2 are timer,buserr,and break on Picorv
+    for (i = 0; i < slot -1; i++) {
+        printf("assign INTR[%d] = p%02dIRQ_O; \n", i+3, i);
+        if (i == 28)
+            break;   // 28 not 31 available interrupts
+    }
+    if (i != 28)
+        printf("assign INTR[31:%d] = 0;\n", i+3);
 
     printf("\nendmodule\n");
     printf("\n");
@@ -189,19 +200,27 @@ void perilist(int addr, int startpin, int dirs, int numpins, char *peri)
     printf("// Slot: %d   %s\n", addr, peri);
     printf("    wire p%02dSTALL_O;      // ==1 if we need more clk cycles\n", addr);
     printf("    wire p%02dACK_O;        // ==1 for peri to acknowledge transfer\n", addr);
+    printf("    wire p%02dIRQ_O;        // ==1 if data ready for host\n", addr);
     printf("    wire [7:0] p%02dDAT_I;  // Data INto the peripheral;\n", addr);
     printf("    wire [7:0] p%02dDAT_O;  // Data OUT from peripheral, = DAT_I if not us.\n", addr);
-    if (addr == 0) {     // the board peripheral?
-        printf("    %s p00(\n", peri);
-        printf("        .CLK_O(CLK_O),\n");
+
+    // The fpga_board peripherals or a console?
+    if ((addr == 0) || !strncmp("console", peri, 8)) {
+        printf("    %s p%02d(\n", peri, addr);
+        if (addr == 0)
+            printf("        .CLK_O(CLK_O),\n");  // fpga_board outputs the clk
+        else
+            printf("        .CLK_I(CLK_O),\n");  // peripherals input the clk
+        printf("        .RST(1'b0),\n");
         printf("        .WE_I(WE_O),\n");
         printf("        .TGA_I(TGA_O),\n");
-        printf("        .STB_I(cs_io & (slotid == 5'd0)),\n");
+        printf("        .STB_I(cs_io & (slotid == 5'd%d)),\n", addr);
         printf("        .ADR_I(ADR_O[7:0]),\n");
-        printf("        .STALL_O(p00STALL_O),\n");
-        printf("        .ACK_O(p00ACK_O),\n");
-        printf("        .DAT_I(p00DAT_I),\n");
-        printf("        .DAT_O(p00DAT_O),\n");
+        printf("        .STALL_O(p%02dSTALL_O),\n", addr);
+        printf("        .ACK_O(p%02dACK_O),\n", addr);
+        printf("        .IRQ_O(p%02dIRQ_O),\n", addr);
+        printf("        .DAT_I(p%02dDAT_I),\n", addr);
+        printf("        .DAT_O(p%02dDAT_O),\n", addr);
         printf("        .clocks(bc0clocks),\n");
         printf("        .BRDIO(BRDIO),\n");
         printf("        .PCPIN(PCPIN));\n");
@@ -212,29 +231,32 @@ void perilist(int addr, int startpin, int dirs, int numpins, char *peri)
     if (numpins == 0) {
         printf("    %s p%02d(\n", peri, addr);
         printf("        .CLK_I(CLK_O),\n");
+        printf("        .RST(1'b0),\n");
         printf("        .WE_I(WE_O),\n");
         printf("        .TGA_I(TGA_O),\n");
         printf("        .STB_I(cs_io & (slotid == 5'd%02d)),\n", addr);
         printf("        .ADR_I(ADR_O[7:0]),\n");
         printf("        .STALL_O(p%02dSTALL_O),\n", addr);
         printf("        .ACK_O(p%02dACK_O),\n", addr);
+        printf("        .IRQ_O(p%02dIRQ_O),\n", addr);
         printf("        .DAT_I(p%02dDAT_I),\n", addr);
         printf("        .DAT_O(p%02dDAT_O),\n", addr);
-        printf("        .clocks(bc0clocks))\n");
+        printf("        .clocks(bc0clocks));\n");
         return;
     }
 
     // Regular peripherals have pins but not BRDIO and PCPIN
     printf("    tri [%d:0] p%02dpins;\n", numpins -1, addr);
-
     printf("    %s p%02d(\n", peri, addr);
     printf("        .CLK_I(CLK_O),\n");
+    printf("        .RST(1'b0),\n");
     printf("        .WE_I(WE_O),\n");
     printf("        .TGA_I(TGA_O),\n");
     printf("        .STB_I(cs_io & (slotid == 5'd%02d)),\n", addr);
     printf("        .ADR_I(ADR_O[7:0]),\n");
     printf("        .STALL_O(p%02dSTALL_O),\n", addr);
     printf("        .ACK_O(p%02dACK_O),\n", addr);
+    printf("        .IRQ_O(p%02dIRQ_O),\n", addr);
     printf("        .DAT_I(p%02dDAT_I),\n", addr);
     printf("        .DAT_O(p%02dDAT_O),\n", addr);
     printf("        .clocks(bc0clocks),\n");

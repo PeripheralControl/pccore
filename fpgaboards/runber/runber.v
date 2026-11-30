@@ -48,14 +48,16 @@
 //  Reg 64: Table of sixteen 16-bit peripherals ID numbers
 //
 /////////////////////////////////////////////////////////////////////////
-module fpga_board(CLK_O,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,BRDIO,PCPIN);
+module fpga_board(CLK_O,RST,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,BRDIO,PCPIN);
     output CLK_O;            // system clock
+    input  RST;              // system reset
     input  WE_I;             // direction of this transfer. Read=0; Write=1
     input  TGA_I;            // ==1 if reg access, ==0 if poll
     input  STB_I;            // ==1 if this peri is being addressed
     input  [7:0] ADR_I;      // address of target register
     output STALL_O;          // ==1 if we need more clk cycles to complete
     output ACK_O;            // ==1 if we claim the above address
+    output IRQ_O;            // ==1 if data ready to send to host
     input  [7:0] DAT_I;      // Data INto the peripheral;
     output [7:0] DAT_O;      // Data OUTput from the peripheral, = DAT_I if not us.
     output [`MXCLK:0] clocks; // Array of clock pulses from 10ns to 1 second
@@ -87,6 +89,11 @@ module fpga_board(CLK_O,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,
         btn0 = 16'h0;
         btn1 = 16'h0;
         data_ready = 0;
+        red = 0;         // Red for the four RGB LEDs
+        green = 0;       // Green for the four RGB LEDs
+        blue = 0;        // Blue for the four RGB LEDs
+        segs = 0;        // Array of segment values
+        digit = 0;       // Counter to specify displayed digit
     end
 
     always @(posedge CLK_O)
@@ -94,8 +101,18 @@ module fpga_board(CLK_O,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,
         // Leds follow pins in the first two slots
         leds <= PCPIN[7:0];
 
+        if (RST)
+        begin
+            data_ready <= 0;
+            red <= 0;         // Red for the four RGB LEDs
+            green <= 0;       // Green for the four RGB LEDs
+            blue <= 0;        // Blue for the four RGB LEDs
+            segs <= 0;        // Array of segment values
+            digit <= 0;       // Counter to specify displayed digit
+        end
+
         // Latch RGB LED values from host
-        if (TGA_I & myaddr & WE_I)  // latch data on a write
+        else if (TGA_I & myaddr & WE_I)  // latch data on a write
         begin
             if (ADR_I[2:0] == 3'h2)
                 red <= DAT_I[3:0];    // Red RGB LEDs
@@ -140,6 +157,7 @@ module fpga_board(CLK_O,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,
     // Loop in-to-out where appropriate
     assign STALL_O = 0;
     assign ACK_O = myaddr;
+    assign IRQ_O = data_ready;
 
     // Connect first two peripheral ports to board LEDs
     assign BRDIO[`BRD_LED_7:`BRD_LED_0] = leds;  // drive low to light

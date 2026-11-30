@@ -95,14 +95,16 @@
 
 
 
-module dc2(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
+module dc2(CLK_I,RST,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,IRQ_O,DAT_I,DAT_O,clocks,pins);
     input  CLK_I;            // system clock
+    input  RST;              // system reset
     input  WE_I;             // direction of this transfer. Read=0; Write=1
     input  TGA_I;            // ==1 if reg access, ==0 if poll
     input  STB_I;            // ==1 if this peri is being addressed
     input  [7:0] ADR_I;      // address of target register
     output STALL_O;          // ==1 if we need more clk cycles to complete
     output ACK_O;            // ==1 if we claim the above address
+    output IRQ_O;            // ==1 if data ready for host
     input  [7:0] DAT_I;      // Data INto the peripheral;
     output [7:0] DAT_O;      // Data OUTput from the peripheral, = DAT_I if not us.
     input  [`MXCLK:0] clocks; // Array of clock pulses from 10ns to 1 second
@@ -164,8 +166,22 @@ module dc2(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
 
     always @(posedge CLK_I)
     begin
+        if (RST)  // on reset
+        begin
+            freq <= 0;         // clock is off to start
+            period <= 0;
+            aon <= 10'h3ff;
+            modea <= 3;        // default is to brake
+            offstate <= `DEADTIME;
+            boff <= 0;
+            modeb <= 3;        // default is to brake
+            count <= 0;
+            dogon <= 0;
+            dogcnt <= 0;
+        end
+
         // Handle write requests from the host
-        if (TGA_I & myaddr & WE_I)  // latch data on a write
+        else if (TGA_I & myaddr & WE_I)  // latch data on a write
         begin
             if (ADR_I[2:0] == 0)       // clock select and period
             begin
@@ -285,6 +301,7 @@ module dc2(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
                   ((modeb == `REVERSE) && (bstate == `PWMOFF) && (offstate == `BRAKE));
 
  
+    // Loop in-to-out where appropriate
     assign myaddr = (STB_I) && (ADR_I[7:3] == 0);
     assign DAT_O = (~myaddr  || WE_I) ? DAT_I : 
                      (ADR_I[2:0] == 0) ? {freq, 3'h0, period[9:8]} :
@@ -297,9 +314,9 @@ module dc2(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
                      (ADR_I[2:0] == 7) ? {4'h0, dogcnt} :
                      8'h00;
 
-    // Loop in-to-out where appropriate
     assign STALL_O = 0;
     assign ACK_O = myaddr;
+    assign IRQ_O = 0;
 
 endmodule
 

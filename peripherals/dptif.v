@@ -85,14 +85,16 @@
 //                    (repeat 6-10 for each bit)
 //
 /////////////////////////////////////////////////////////////////////////
-module dptif(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
+module dptif(CLK_I,RST,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,IRQ_O,DAT_I,DAT_O,clocks,pins);
     input  CLK_I;            // system clock
+    input  RST;              // system reset
     input  WE_I;             // direction of this transfer. Read=0; Write=1
     input  TGA_I;            // ==1 if reg access, ==0 if poll
     input  STB_I;            // ==1 if this peri is being addressed
     input  [7:0] ADR_I;      // address of target register
     output STALL_O;          // ==1 if we need more clk cycles to complete
     output ACK_O;            // ==1 if we claim the above address
+    output IRQ_O;            // ==1 if data ready for host
     input  [7:0] DAT_I;      // Data INto the peripheral;
     output [7:0] DAT_O;      // Data OUTput from the peripheral, = DAT_I if not us.
     input  [`MXCLK:0] clocks;// Array of clock pulses from 100ns to 1 second
@@ -138,7 +140,7 @@ module dptif(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins)
     wire   [3:0] faddr;      // FIFO address lines
     wire   fsclk;            // FIFO shift clock
     reg    [3:0] chartmp;    // nibble latch to capture low byte
-    tiffifo fifo(dout,faddr,fsclk,{DAT_I[4:0],chartmp[3:0]});
+    tiffifo fifo(CLK_I,dout,faddr,fsclk,{DAT_I[4:0],chartmp[3:0]});
     reg    [3:0] depth;      // Depth of FIFO usage.  
     reg    [1:0] xferst;     // FIFO to display transfer state
 
@@ -170,8 +172,28 @@ module dptif(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins)
     begin
         sample <= miso;
 
+        if (RST)  // on reset
+        begin
+            gst <= 0;
+            bst <= 0;
+            scanline <= 0;
+            scancode <= 0;
+            dataready <= 0;
+            doscan <= 0;
+            duration <= 0;
+            tone <= 0;
+            volumn <= 0;
+            depth <= 0;
+            xferst <= 0;
+            button <= 1;
+            oldA <= 0;
+            oldB <= 0;
+            quad <= 0;
+            contrast <= 0;
+        end
+
         // reading reg 1 clears the dataready flag
-        if (TGA_I && ~WE_I && myaddr && (ADR_I[2:0] == 1))
+        else if (TGA_I && ~WE_I && myaddr && (ADR_I[2:0] == 1))
         begin
             dataready <= 0;
             datatohost <= 0;
@@ -405,6 +427,7 @@ module dptif(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins)
     assign b    = ((gst == 2) || (gst == 5) || (gst == 6) || (gst == 7)
                 || (gst == 8) || (gst == 9));
 
+    // Loop in-to-out where appropriate
     assign myaddr = (STB_I) && (ADR_I[7:3] == 0);
     assign DAT_O = (~myaddr) ? DAT_I :
                     (~TGA_I && myaddr && (datatohost)) ? 8'h02 :  // send up 2 bytes when ready
@@ -414,21 +437,22 @@ module dptif(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins)
                     (TGA_I && (ADR_I[2:0] == 3)) ?  { 5'b0000, ledctrl } :
                     8'h00 ; 
 
-    // Loop in-to-out where appropriate
     assign STALL_O = 0;
 
     // We tell the host the FIFO is full by refusing to accept
     // characters, which we do my refusing to recognize our own address
     assign ACK_O = (myaddr && (ADR_I[2:0] != 4)) |
                    (myaddr && (ADR_I[2:0] == 4) && (depth != 15));
+    assign IRQ_O = datatohost;
 
 endmodule
 
 
    // FIFO implemented with distributed RAM
-module tiffifo (dataout,addr,shiftclk,shiftin);
+module tiffifo (sysclk, dataout,addr,shiftclk,shiftin);
     parameter WIDTH = 9;
     parameter LOGDEPTH = 4;
+    input  sysclk;
     output [WIDTH-1:0] dataout;
     input  [LOGDEPTH-1:0] addr;
     input  shiftclk;
@@ -437,11 +461,14 @@ module tiffifo (dataout,addr,shiftclk,shiftin);
     reg    [WIDTH-1:0] shftram [(LOGDEPTH**2)-1:0];
     integer i;
 
-    always @(posedge shiftclk)
+    always @(posedge sysclk)
     begin
-        for (i = ((LOGDEPTH**2)-1); i > 0; i = i-1)
-            shftram[i] <= shftram[i-1];
-        shftram[0] <= shiftin;
+        if (shiftclk)
+        begin
+            for (i = ((LOGDEPTH**2)-1); i > 0; i = i-1)
+                shftram[i] <= shftram[i-1];
+            shftram[0] <= shiftin;
+        end
     end
 
     assign dataout = shftram[addr];

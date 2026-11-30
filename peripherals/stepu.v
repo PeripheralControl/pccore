@@ -75,14 +75,16 @@
 //            11         period clock is 1 millisecond
 //
 /////////////////////////////////////////////////////////////////////////
-module stepu(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
+module stepu(CLK_I,RST,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,IRQ_O,DAT_I,DAT_O,clocks,pins);
     input  CLK_I;            // system clock
+    input  RST;              // system reset
     input  WE_I;             // direction of this transfer. Read=0; Write=1
     input  TGA_I;            // ==1 if reg access, ==0 if poll
     input  STB_I;            // ==1 if this peri is being addressed
     input  [7:0] ADR_I;      // address of target register
     output STALL_O;          // ==1 if we need more clk cycles to complete
     output ACK_O;            // ==1 if we claim the above address
+    output IRQ_O;            // ==1 if data ready for host
     input  [7:0] DAT_I;      // Data INto the peripheral;
     output [7:0] DAT_O;      // Data OUTput from the peripheral, = DAT_I if not us.
     input  [`MXCLK:0] clocks; // Array of clock pulses from 10ns to 1 second
@@ -132,7 +134,15 @@ module stepu(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins)
 
     always @(posedge CLK_I)
     begin
-        if (TGA_I & myaddr & WE_I)  // latch data on a write
+        if (RST)  // on reset
+        begin
+            target <= 0;
+            period <= 8'hff;
+            setup <= 0;
+            phac <= 0;
+        end
+
+        else if (TGA_I & myaddr & WE_I)  // latch data on a write
         begin
             if (ADR_I[2:0] == 0)
                 target[11:8] <= DAT_I[3:0];
@@ -185,6 +195,7 @@ module stepu(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins)
                    (((full) && ((phac[2:1] == 2) || (phac[2:1] == 3))) ||
                    ((half) && ((phac[2:0] == 4) || (phac[2:0] == 5) || (phac[2:0] == 6)))));
  
+    // Loop in-to-out where appropriate
     assign myaddr = (STB_I) && (ADR_I[7:3] == 0);
     assign DAT_O = (~myaddr || WE_I) ? DAT_I : 
                      (ADR_I[2:0] == 0) ? {4'h0,target[11:8]} :
@@ -197,9 +208,9 @@ module stepu(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins)
                      (ADR_I[2:0] == 7) ? {1'h0,holding} :
                      8'h00;
 
-    // Loop in-to-out where appropriate
     assign STALL_O = 0;
     assign ACK_O = myaddr;
+    assign IRQ_O = 0;
 
 endmodule
 

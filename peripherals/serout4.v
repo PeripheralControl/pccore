@@ -58,16 +58,18 @@
 `define LB2BUFSZ   5
 
 
-module serout4(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
+module serout4(CLK_I,RST,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,IRQ_O,DAT_I,DAT_O,clocks,pins);
     parameter NPORT = 4;
     parameter LOGNPORT = 2;
     input  CLK_I;            // system clock
+    input  RST;              // system reset
     input  WE_I;             // direction of this transfer. Read=0; Write=1
     input  TGA_I;            // ==1 if reg access, ==0 if poll
     input  STB_I;            // ==1 if this peri is being addressed
     input  [7:0] ADR_I;      // address of target register
     output STALL_O;          // ==1 if we need more clk cycles to complete
     output ACK_O;            // ==1 if we claim the above address
+    output IRQ_O;            // ==1 if data ready for host
     input  [7:0] DAT_I;      // Data INto the peripheral;
     output [7:0] DAT_O;      // Data OUTput from the peripheral, = DAT_I if not us.
     input  [`MXCLK:0] clocks; // Array of clock pulses from 10ns to 1 second
@@ -144,7 +146,16 @@ module serout4(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pin
 
     always @(posedge CLK_I)
     begin
-        if (TGA_I & myaddr & WE_I)  // latch data on a write
+        if (RST)  // on reset
+        begin
+            nstop <= 2'h0;
+            bauddiv <= 4'h0;
+            baudcount <= 4'h0;
+            rdsel <= 4'h0;
+            baudflag <= 1'b0;
+        end
+
+        else if (TGA_I & myaddr & WE_I)  // latch data on a write
         begin
             if ((ADR_I[LOGNPORT] == 1'b0) & (~buffull[ADR_I[LOGNPORT-1:0]]))
             begin
@@ -233,6 +244,7 @@ module serout4(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pin
     // Accept write byte if our address and the config register or a FIFO that is not full
     assign ACK_O = TGA_I | (myaddr & ADR_I[LOGNPORT]) |
                    (myaddr & ~buffull[ADR_I[LOGNPORT-1:0]]);
+    assign IRQ_O = (ADR_I[LOGNPORT:0] == NPORT);
 
 endmodule
 

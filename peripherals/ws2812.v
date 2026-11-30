@@ -52,14 +52,16 @@
 //    Addr=4    Config: LSB=invertoutput
 //
 /////////////////////////////////////////////////////////////////////////
-module ws2812(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
+module ws2812(CLK_I,RST,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,IRQ_O,DAT_I,DAT_O,clocks,pins);
     input  CLK_I;            // system clock
+    input  RST;              // system reset
     input  WE_I;             // direction of this transfer. Read=0; Write=1
     input  TGA_I;            // ==1 if reg access, ==0 if poll
     input  STB_I;            // ==1 if this peri is being addressed
     input  [7:0] ADR_I;      // address of target register
     output STALL_O;          // ==1 if we need more clk cycles to complete
     output ACK_O;            // ==1 if we claim the above address
+    output IRQ_O;            // ==1 if data ready for host
     input  [7:0] DAT_I;      // Data INto the peripheral;
     output [7:0] DAT_O;      // Data OUTput from the peripheral, = DAT_I if not us.
     input  [`MXCLK:0] clocks; // Array of clock pulses from 10ns to 1 second
@@ -90,7 +92,13 @@ module ws2812(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins
 
     always @(posedge CLK_I)
     begin
-        if (~myaddr)       // if not us ...
+        if (RST)  // on reset
+        begin
+            firstwrite <= 1;
+            invertoutput <= 0;
+        end
+
+        else if (~myaddr)       // if not us ...
         begin
             firstwrite <= 1;          // reset firstwrite
             bitcnt <= 0;
@@ -169,8 +177,9 @@ module ws2812(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins
     assign myaddr = (STB_I) && (ADR_I[7:3] == 0);
 
     // Loop in-to-out where appropriate
-    assign ACK_O = myaddr;
     assign DAT_O = DAT_I;                       // we are a write-only peripheral
+    assign ACK_O = myaddr;
+    assign IRQ_O = 0;
 
 endmodule
 

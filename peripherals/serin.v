@@ -44,11 +44,12 @@
 `define LB2BUFSZ   5
 
 
-module serin(clk,rdwr,strobe,our_addr,addr,busy_in,busy_out,
-       addr_match_in,addr_match_out,datin,datout,rxd);
+module serin(clk,rst,rdwr,strobe,our_addr,addr,busy_in,busy_out,
+       addr_match_in,addr_match_out,irq_o,datin,datout,rxd);
     parameter NPORT = 8;
     parameter LOGNPORT = 3;
     input  clk;              // system clock
+    input  rst;              // system reset
     input  rdwr;             // direction of this transfer. Read=1; Write=0
     input  strobe;           // true on full valid command
     input  [3:0] our_addr;   // high byte of our assigned address
@@ -57,6 +58,7 @@ module serin(clk,rdwr,strobe,our_addr,addr,busy_in,busy_out,
     output busy_out;         // ==our busy state if our address, pass through otherwise
     input  addr_match_in;    // ==1 if a previous peripheral claims the address
     output addr_match_out;   // ==1 if we claim the above address, pass through otherwise
+    output irq_o;            // ==1 if data is ready for host
     input  [7:0] datin ;     // Data INto the peripheral;
     output [7:0] datout ;    // Data OUTput from the peripheral, = datin if not us.
     input  [NPORT-1:0] rxd;  // input lines
@@ -134,7 +136,7 @@ module serin(clk,rdwr,strobe,our_addr,addr,busy_in,busy_out,
         baudrate = 4'h0;
         smplctr = 4'h0;
         rdsel = 4'h0;
-        busy = 1'b1;       // busy the on the first read access
+        busy = 1'b1;       // busy on the first read access
         autosend = 1'b0;
         for (j = 0; j < NPORT; j = j+1)
         begin : initfifo
@@ -148,7 +150,16 @@ module serin(clk,rdwr,strobe,our_addr,addr,busy_in,busy_out,
 
     always @(posedge clk)
     begin
-        if (strobe & myaddr)  // read from FIFO or write to baudrate
+        if (rst)  // on reset
+        begin
+            baudrate <= 4'h0;
+            smplctr <= 4'h0;
+            rdsel <= 4'h0;
+            busy <= 1'b1;       // busy on the first read access
+            autosend <= 1'b0;
+        end
+
+        else if (strobe & myaddr)  // read from FIFO or write to baudrate
         begin
             // Write to the baudrate register?
             if ((~rdwr) & (addr[LOGNPORT] == 1'b1))
@@ -232,6 +243,7 @@ module serin(clk,rdwr,strobe,our_addr,addr,busy_in,busy_out,
     assign busy_out = (~myaddr) ? busy_in : 
                       (busy & ((rdwr) & (addr[LOGNPORT] == 1'b0) &
                        (~bufempty[addr[LOGNPORT-1:0]])));
+    assign irq_o = 0;
 
     // Accept write byte if our address and the config register or a non-empty FIFO read
     assign addr_match_out = addr_match_in | (myaddr & addr[LOGNPORT]) |

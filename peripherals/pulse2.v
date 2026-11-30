@@ -36,14 +36,16 @@
 //      Reg 6:  Pulse 2 stop time in units of 10 ns.
 //
 /////////////////////////////////////////////////////////////////////////
-module pulse2(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
+module pulse2(CLK_I,RST,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,IRQ_O,DAT_I,DAT_O,clocks,pins);
     input  CLK_I;            // system clock
+    input  RST;              // system reset
     input  WE_I;             // direction of this transfer. Read=0; Write=1
     input  TGA_I;            // ==1 if reg access, ==0 if poll
     input  STB_I;            // ==1 if this peri is being addressed
     input  [7:0] ADR_I;      // address of target register
     output STALL_O;          // ==1 if we need more clk cycles to complete
     output ACK_O;            // ==1 if we claim the above address
+    output IRQ_O;            // ==1 if data ready for host
     input  [7:0] DAT_I;      // Data INto the peripheral;
     output [7:0] DAT_O;      // Data OUTput from the peripheral, = DAT_I if not us.
     input  [`MXCLK:0] clocks; // Array of clock pulses from 10ns to 1 second
@@ -78,7 +80,15 @@ module pulse2(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins
 
     always @(posedge CLK_I)
     begin
-        if (TGA_I & myaddr & WE_I)  // Get configuration from host
+        if (RST)  // on reset
+        begin
+            period <= 10'd1000;
+            p1width <= 10'd0;    // P1 is off to start
+            p2start <= 10'd0;    // P2 is off to start
+            p2end <= 10'd0;
+        end
+
+        else if (TGA_I & myaddr & WE_I)  // Get configuration from host
         begin
             if (ADR_I[2:0] == 0)
                 period[9:8] <= DAT_I[1:0];
@@ -135,12 +145,13 @@ module pulse2(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins
     assign p2p = p2;
     assign p2n = ~p2;
 
+    // Loop in-to-out where appropriate
     assign myaddr = (STB_I) && (ADR_I[7:3] == 0);
     assign DAT_O = DAT_I;
 
-    // Loop in-to-out where appropriate
     assign STALL_O = 0;
     assign ACK_O = myaddr;
+    assign IRQ_O = 0;
 
 endmodule
 

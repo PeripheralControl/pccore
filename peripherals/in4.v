@@ -37,14 +37,16 @@
 //
 //
 /////////////////////////////////////////////////////////////////////////
-module in4(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
+module in4(CLK_I,RST,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,IRQ_O,DAT_I,DAT_O,clocks,pins);
     input  CLK_I;            // system clock
+    input  RST;              // system reset
     input  WE_I;             // direction of this transfer. Read=0; Write=1
     input  TGA_I;            // ==1 if reg access, ==0 if poll
     input  STB_I;            // ==1 if this peri is being addressed
     input  [7:0] ADR_I;      // address of target register
     output STALL_O;          // ==1 if we need more clk cycles to complete
     output ACK_O;            // ==1 if we claim the above address
+    output IRQ_O;            // ==1 if data ready for host
     input  [7:0] DAT_I;      // Data INto the peripheral;
     output [7:0] DAT_O;      // Data OUTput from the peripheral, = DAT_I if not us.
     input  [`MXCLK:0] clocks; // Array of clock pulses from 10ns to 1 second
@@ -64,7 +66,13 @@ module in4(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
 
     always @(posedge CLK_I)
     begin
-        if (TGA_I & myaddr)  // display reads and writes
+        if (RST)  // on reset
+        begin
+            mask <= 0;
+            marked <= 0;
+        end
+
+        else if (TGA_I & myaddr)  // display reads and writes
         begin
             $display("%d %3x %x %2x %2x", $time, ADR_I, WE_I, DAT_I, DAT_O);
         end
@@ -89,7 +97,7 @@ module in4(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
 
     end
 
-    // Assign the outputs.
+    // Loop in-to-out where appropriate
     assign myaddr = (STB_I) && (ADR_I[7:1] == 0);
     assign DAT_O = (~myaddr) ? DAT_I : 
                     (~TGA_I & marked) ? 8'h01 :  // Send data to host if ready
@@ -97,9 +105,9 @@ module in4(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
                      (TGA_I && (ADR_I[0] == 1)) ? {4'h0,mask} :
                      8'h00;
 
-    // Loop in-to-out where appropriate
     assign STALL_O = 0;
     assign ACK_O = myaddr;
+    assign IRQ_O = marked;
 
 endmodule
 

@@ -55,14 +55,16 @@
 //  Reg 64-95: Sixteen 16-bit driver IDs
 //
 /////////////////////////////////////////////////////////////////////////
-module fpga_board(CLK_O,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,BRDIO,PCPIN);
+module fpga_board(CLK_O,RST,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,IRQ_O,DAT_I,DAT_O,clocks,BRDIO,PCPIN);
     output CLK_O;            // system clock
+    input  RST;              // system reset
     input  WE_I;             // direction of this transfer. Read=0; Write=1
     input  TGA_I;            // ==1 if reg access, ==0 if poll
     input  STB_I;            // ==1 if this peri is being addressed
     input  [7:0] ADR_I;      // address of target register
     output STALL_O;          // ==1 if we need more clk cycles to complete
     output ACK_O;            // ==1 if we claim the above address
+    output IRQ_O;            // ==1 if data ready for host
     input  [7:0] DAT_I;      // Data INto the peripheral;
     output [7:0] DAT_O;      // Data OUTput from the peripheral, = DAT_I if not us.
     output [`MXCLK:0] clocks; // Array of clock pulses from 10ns to 1 second
@@ -98,9 +100,13 @@ module fpga_board(CLK_O,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,
     // Bring the Buttons into our clock domain.
     always @(posedge CLK_O)
     begin
-
+        if (RST)
+        begin
+            data_ready <= 0;
+        end
+ 
         // clear data_ready register on a read
-        if (TGA_I & myaddr & ~WE_I)  // clear marked register on any read
+        else if (TGA_I & myaddr & ~WE_I)  // clear marked register on any read
         begin
             data_ready <= 0;
         end
@@ -142,6 +148,7 @@ module fpga_board(CLK_O,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,
     // Loop in-to-out where appropriate
     assign STALL_O = 0;
     assign ACK_O = myaddr;
+    assign IRQ_O = data_ready;
 
     // Set the Slot1 monitor LEDs and the RGB LEDs.
     assign BRDIO[`BRD_LED_3:`BRD_LED_0] = ledreg;

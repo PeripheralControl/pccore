@@ -96,14 +96,16 @@
 `define STDATREADY  2'h2
 `define STHOSTSEND  2'h3
 
-module pwmin4(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
+module pwmin4(CLK_I,RST,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,IRQ_O,DAT_I,DAT_O,clocks,pins);
     input  CLK_I;            // system clock
+    input  RST;              // system reset
     input  WE_I;             // direction of this transfer. Read=0; Write=1
     input  TGA_I;            // ==1 if reg access, ==0 if poll
     input  STB_I;            // ==1 if this peri is being addressed
     input  [7:0] ADR_I;      // address of target register
     output STALL_O;          // ==1 if we need more clk cycles to complete
     output ACK_O;            // ==1 if we claim the above address
+    output IRQ_O;            // ==1 if data ready for host
     input  [7:0] DAT_I;      // Data INto the peripheral;
     output [7:0] DAT_O;      // Data OUTput from the peripheral, = DAT_I if not us.
     input  [`MXCLK:0] clocks; // Array of clock pulses from 10ns to 1 second
@@ -188,8 +190,21 @@ module pwmin4(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins
         if (lclk)
             lreg <= ~lreg;
 
+        if (RST)  // on reset
+        begin
+            state <= `STSAMPLING;  // start ready to sample
+            freq <= 0 ;           // no clock running to start
+            main <= 0;
+            ec0 <= 0;
+            ec1 <= 0;
+            ec2 <= 0;
+            ec3 <= 0;
+            old <= 0;
+            new <= 0;
+        end
+
         // Reset all state information when the host reads or writes config
-        if (TGA_I && myaddr && (ADR_I[5:0] == 48))
+        else if (TGA_I && myaddr && (ADR_I[5:0] == 48))
         begin
             // latch clock source if a write
             if (WE_I)
@@ -250,6 +265,7 @@ module pwmin4(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins
 
     // Assign the outputs.
     // enable ram only in state STSAMPLING and on valid changing edge.
+    // Loop in-to-out where appropriate
     assign ramwen  = ((state == `STSAMPLING) && (sampleclock) && (validedge));
     assign raddr = (TGA_I & myaddr) ? ADR_I[5:2] : edgcount ;
     assign myaddr = (STB_I);
@@ -261,9 +277,9 @@ module pwmin4(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins
                     (TGA_I && (ADR_I[1:0] == 2'b10)) ? {first,ramedge} : 
                     8'h0 ; 
 
-    // Loop in-to-out where appropriate
     assign STALL_O = 0;
     assign ACK_O = myaddr;
+    assign IRQ_O = (state == `STHOSTSEND);
 
 endmodule
 

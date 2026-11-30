@@ -86,14 +86,16 @@
 //  number of channels if none of the intervals exceeded 3.2 milliseconds.
 //
 /////////////////////////////////////////////////////////////////////////
-module rcrx(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
+module rcrx(CLK_I,RST,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,IRQ_O,DAT_I,DAT_O,clocks,pins);
     input  CLK_I;            // system clock
+    input  RST;              // system reset
     input  WE_I;             // direction of this transfer. Read=0; Write=1
     input  TGA_I;            // ==1 if reg access, ==0 if poll
     input  STB_I;            // ==1 if this peri is being addressed
     input  [7:0] ADR_I;      // address of target register
     output STALL_O;          // ==1 if we need more clk cycles to complete
     output ACK_O;            // ==1 if we claim the above address
+    output IRQ_O;            // ==1 if data ready for host
     input  [7:0] DAT_I;      // Data INto the peripheral;
     output [7:0] DAT_O;      // Data OUTput from the peripheral, = DAT_I if not us.
     input  [`MXCLK:0] clocks; // Array of clock pulses from 10ns to 1 second
@@ -146,8 +148,20 @@ module rcrx(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
         if (iodir[1] == 0)
             ioval[1] <= pins[3];
 
+        if (RST)  // on reset
+        begin
+            iodir <= 0;       // spare pins default to input
+            state <= 0;       // Waiting for sync interval
+            ind1 <= 0;
+            ind2 <= 0;
+            data_ready <= 0;
+            main <= 0;
+            count <= 0;
+            nchan <= 6;
+        end
+
         // Handle reads and writes from the host
-        if (TGA_I && myaddr && (ADR_I[5:0] == 32) && WE_I)
+        else if (TGA_I && myaddr && (ADR_I[5:0] == 32) && WE_I)
         begin
             nchan <= DAT_I[2:0];      // latch channel count
             iodir <= DAT_I[5:4];
@@ -226,6 +240,7 @@ module rcrx(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
 
     assign STALL_O = 0;
     assign ACK_O = myaddr;
+    assign IRQ_O = data_ready;
 
     assign pktled = led;
     assign pins[2] = (iodir[0] == 1) ? ioval[0]: 1'bz;

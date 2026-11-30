@@ -23,14 +23,16 @@
 //
 //
 /////////////////////////////////////////////////////////////////////////
-module sr04(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
+module sr04(CLK_I,RST,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,IRQ_O,DAT_I,DAT_O,clocks,pins);
     input  CLK_I;            // system clock
+    input  RST;              // system reset
     input  WE_I;             // direction of this transfer. Read=0; Write=1
     input  TGA_I;            // ==1 if reg access, ==0 if poll
     input  STB_I;            // ==1 if this peri is being addressed
     input  [7:0] ADR_I;      // address of target register
     output STALL_O;          // ==1 if we need more clk cycles to complete
     output ACK_O;            // ==1 if we claim the above address
+    output IRQ_O;            // ==1 if data ready for host
     input  [7:0] DAT_I;      // Data INto the peripheral;
     output [7:0] DAT_O;      // Data OUTput from the peripheral, = DAT_I if not us.
     input  [`MXCLK:0] clocks; // Array of clock pulses from 10ns to 1 second
@@ -75,8 +77,18 @@ module sr04(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
         // Get the inputs and bring into our clock domain
         meta   <= pins[7:1]; 
 
+        if (RST)  // on reset
+        begin
+            rate <= 0;
+            state <= 0;
+            sendflag <= 0;
+            polltmr <= 0;
+            taddr <= 0;
+            dopoll <= 0;
+        end
+
         // Latch new poll interval on write to reg 14.
-        if (TGA_I & myaddr & WE_I & (ADR_I[3:0] == 14))
+        else if (TGA_I & myaddr & WE_I & (ADR_I[3:0] == 14))
         begin
             rate <= DAT_I[3:0];  // get poll interval 
             state <= `ST_WAIT;   // wait for next poll
@@ -169,6 +181,7 @@ module sr04(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
     // Loop in-to-out where appropriate
     assign STALL_O = 0;
     assign ACK_O = myaddr;
+    assign IRQ_O = sendflag;
 
 endmodule
 

@@ -107,7 +107,7 @@ struct PDESC pdesc[] = {
     {"dpqpot", 33, "dpespi", 0x7, 4 },
     {"dprtc", 34, "dpespi", 0x7, 4 },
     {"dpavr", 35, "dpespi", 0x7, 4 },
-    {"dpadc812", 36, "dpadc12", 0x7, 4 },
+    {"dpadc12", 36, "dpadc12", 0x7, 4 },
     {"dpslide4", 37, "dpadc12", 0x7, 4 },
     {"dptif", 38, "dptif", 0x7, 4 },
     {"dpus8", 39, "dpus8", 0x7, 4 },
@@ -131,6 +131,7 @@ struct PDESC pdesc[] = {
     {"line7", 57, "line7", 0xff, 8 },
     {"fgenR2R", 58, "fgenR2R", 0xff, 8 },
     {"fgenR3R", 59, "fgenR3R", 0xf, 4 },
+    {"fgenPWM", 60, "fgenPWM", 0xf, 4 },
 };
 
 #define NPERI (sizeof(pdesc) / sizeof(struct PDESC))

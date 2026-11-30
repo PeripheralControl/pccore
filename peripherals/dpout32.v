@@ -87,14 +87,16 @@
 // #7        0/0/1/0    Rising edge of CLKB with DATA1 low releases RCK
 //
 /////////////////////////////////////////////////////////////////////////
-module dpout32(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
+module dpout32(CLK_I,RST,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,IRQ_O,DAT_I,DAT_O,clocks,pins);
     input  CLK_I;            // system clock
+    input  RST;              // system reset
     input  WE_I;             // direction of this transfer. Read=0; Write=1
     input  TGA_I;            // ==1 if reg access, ==0 if poll
     input  STB_I;            // ==1 if this peri is being addressed
     input  [7:0] ADR_I;      // address of target register
     output STALL_O;          // ==1 if we need more clk cycles to complete
     output ACK_O;            // ==1 if we claim the above address
+    output IRQ_O;            // ==1 if data ready for host
     input  [7:0] DAT_I;      // Data INto the peripheral;
     output [7:0] DAT_O;      // Data OUTput from the peripheral, = DAT_I if not us.
     input  [`MXCLK:0] clocks; // Array of clock pulses from 10ns to 1 second
@@ -108,8 +110,6 @@ module dpout32(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pin
     // State variables
     reg    [3:0] bst;        // Bit number for current card access (0-15)
     reg    [2:0] gst;        // global state for xfer from card (0-5)
-    reg    dataready;        // set=1 to wait for an autosend to host
-    reg    changepending;    // set=1 while finishing all 16 bits to then set dataready
 
     // Addressing and bus interface lines 
     wire   myaddr;           // ==1 if a correct read/write on our address
@@ -126,14 +126,18 @@ module dpout32(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pin
     begin
         gst = 3'h0;
         bst = 4'h0;
-        dataready = 0;
-        changepending = 0;
     end
 
     always @(posedge CLK_I)
     begin
+        if (RST)  // on reset
+        begin
+            gst <= 3'h0;
+            bst <= 4'h0;
+        end
+
         // Start transfer when host writes to the last address
-        if (TGA_I && myaddr && WE_I && (ADR_I[3:0] == 15))
+        else if (TGA_I && myaddr && WE_I && (ADR_I[3:0] == 15))
         begin
             // start shifting bits
             gst <= 3'h0;
@@ -181,11 +185,12 @@ module dpout32(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pin
     assign raddr = (TGA_I & myaddr) ? ADR_I[3:0] : bst;
     assign rin[1] = (TGA_I & myaddr & WE_I) ? DAT_I[1] : rout[1];
     assign rin[0] = (TGA_I & myaddr & WE_I) ? DAT_I[0] : rout[0];
-    assign DAT_O = (TGA_I & myaddr & ~WE_I) ? {6'h00,rout} : DAT_I; 
 
     // Loop in-to-out where appropriate
+    assign DAT_O = (TGA_I & myaddr & ~WE_I) ? {6'h00,rout} : DAT_I; 
     assign STALL_O = 0;
     assign ACK_O = myaddr;
+    assign IRQ_O = 0;
 
 endmodule
 

@@ -52,14 +52,16 @@
 //      6:  high 4 bits are PWM for MSB output, lower 4 bits control pin2
 //
 /////////////////////////////////////////////////////////////////////////
-module tonegen(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
+module tonegen(CLK_I,RST,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,IRQ_O,DAT_I,DAT_O,clocks,pins);
     input  CLK_I;            // system clock
+    input  RST;              // system reset
     input  WE_I;             // direction of this transfer. Read=0; Write=1
     input  TGA_I;            // ==1 if reg access, ==0 if poll
     input  STB_I;            // ==1 if this peri is being addressed
     input  [7:0] ADR_I;      // address of target register
     output STALL_O;          // ==1 if we need more clk cycles to complete
     output ACK_O;            // ==1 if we claim the above address
+    output IRQ_O;            // ==1 if data ready for host
     input  [7:0] DAT_I ;     // Data INto the peripheral;
     output [7:0] DAT_O ;    // Data OUTput from the peripheral, = DAT_I if not us.
     input  [`MXCLK:0] clocks; // Array of clock pulses from 10ns to 1 second
@@ -98,8 +100,15 @@ module tonegen(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pin
 
     always @(posedge CLK_I)
     begin
+        if (RST)  // on reset
+        begin
+            phacc <= 0;
+            durat <= 0;
+            pwmcount <= 0;
+        end
+
         // Latch input values from host
-        if (TGA_I && WE_I && myaddr && (ADR_I[2:0] == 0))
+        else if (TGA_I && WE_I && myaddr && (ADR_I[2:0] == 0))
             durat[7:0] <= DAT_I[7:0];
         else if (TGA_I && WE_I && myaddr && (ADR_I[2:0] == 1))
             durat[11:8] <= DAT_I[3:0];
@@ -148,13 +157,14 @@ module tonegen(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pin
     assign pins[3] = (durat != 0) & phacc[23] & (pwmin3 != 0) & (pwmin3 >= pwmcount);
 
 
+    // Loop in-to-out where appropriate
     assign myaddr = (STB_I) && (ADR_I[7:6] == 0);
     assign DAT_O = (~myaddr) ? DAT_I :
                     8'h00 ; 
 
-    // Loop in-to-out where appropriate
     assign STALL_O = 0;
     assign ACK_O = myaddr;
+    assign IRQ_O = 0;
 
 endmodule
 

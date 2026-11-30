@@ -59,12 +59,13 @@
 `define CLK_100K     2'h3   // 100 KHz
 
 
-module spi(clk,rdwr,strobe,our_addr,addr,busy_in,busy_out,
-       addr_match_in,addr_match_out,datin,datout,u100clk,
+module spi(clk,RST,rdwr,strobe,our_addr,addr,busy_in,busy_out,
+       addr_match_in,addr_match_out,irq_o,datin,datout,u100clk,
        u10clk,u1clk,n100clk,cs,mosi,miso,sclk);
     localparam LGMXPKT = 6;  // Log of maximum pkt size
     localparam MXPKT = (LGMXPKT ** 2);   // Maximum pkt size (= our buffer size)
     input  clk;              // system clock
+    input  RST;              // system reset
     input  rdwr;             // direction of this transfer. Read=1; Write=0
     input  strobe;           // true on full valid command
     input  [3:0] our_addr;   // high byte of our assigned address
@@ -73,6 +74,7 @@ module spi(clk,rdwr,strobe,our_addr,addr,busy_in,busy_out,
     output busy_out;         // ==our busy state if our address, pass through otherwise
     input  addr_match_in;    // ==1 if a previous peripheral claims the address
     output addr_match_out;   // ==1 if we claim the above address, pass through otherwise
+    output irq_o;            // ==1 if data ready for host
     input  [7:0] datin ;     // Data INto the peripheral;
     output [7:0] datout ;    // Data OUTput from the peripheral, = datin if not us.
     input  u100clk;          // 100 microsecond clock pulse
@@ -133,6 +135,23 @@ module spi(clk,rdwr,strobe,our_addr,addr,busy_in,busy_out,
 
     always @(posedge clk)
     begin
+        if (RST)  // on reset
+        begin
+            clksrc <= 0;
+            csmode <= 0;
+            state <= `IDLE;
+            sndcnt <= 0;
+            meta <= 0;
+            clkpre <= 0;
+            clkdiv[2:0] <= 0;
+            state <= 0;
+            bytcnt <= 0;
+            bitcnt <= 0;
+            int_en <= 0;
+            int_pol <= 0;
+            int_pend <= 0;
+        end
+
         // Bring MISO into our clock domain
         meta <= miso;
 
@@ -284,6 +303,7 @@ module spi(clk,rdwr,strobe,our_addr,addr,busy_in,busy_out,
                     8'h00 ; 
     assign busy_out = busy_in;
     assign addr_match_out = myaddr | addr_match_in;
+    assign irq_o = (state ==`IDLE);
 
 endmodule
 

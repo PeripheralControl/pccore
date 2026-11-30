@@ -52,14 +52,16 @@
 `define ADCSNDRPLY      2'h2
 
 
-module dpadc12(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
+module dpadc12(CLK_I,RST,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,IRQ_O,DAT_I,DAT_O,clocks,pins);
     input  CLK_I;            // system clock
+    input  RST;              // system reset
     input  WE_I;             // direction of this transfer. Read=0; Write=1
     input  TGA_I;            // ==1 if reg access, ==0 if poll
     input  STB_I;            // ==1 if this peri is being addressed
     input  [7:0] ADR_I;      // address of target register
     output STALL_O;          // ==1 if we need more clk cycles to complete
     output ACK_O;            // ==1 if we claim the above address
+    output IRQ_O;            // ==1 if data ready for host
     input  [7:0] DAT_I;      // Data INto the peripheral;
     output [7:0] DAT_O;      // Data OUTput from the peripheral, = DAT_I if not us.
     input  [`MXCLK:0] clocks; // Array of clock pulses from 10ns to 1 second
@@ -105,8 +107,16 @@ module dpadc12(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pin
         // Bring MISO into our clock domain
         meta <= miso;
 
+        if (RST)  // on reset
+        begin
+            smplrate = 249;      // Send samples up every 250 milliseconds
+            ratediv = 0;
+            differ = 0;
+            state = `ADCIDLE;
+        end
+
         // Handle write and read requests from the host
-        if (TGA_I & myaddr & WE_I)  // latch data on a write
+        else if (TGA_I & myaddr & WE_I)  // latch data on a write
         begin
             if (ADR_I[4:0] == 16)
             begin
@@ -205,6 +215,7 @@ module dpadc12(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pin
                     (TGA_I) ? dout : 8'h00 ; 
     assign STALL_O = 0;
     assign ACK_O = myaddr;
+    assign IRQ_O = (state == `ADCSNDRPLY);
 
 endmodule
 

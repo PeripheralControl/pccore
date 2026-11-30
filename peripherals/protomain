@@ -175,5 +175,6 @@ module pccore(BRDIO, PCPIN);
     assign slotid = { 1'b0, bi0addr[11:8] };
     wire cs_io;
     assign cs_io = 1'b1;
+    wire [31:0] INTR;
    
 

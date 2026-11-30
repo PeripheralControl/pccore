@@ -84,14 +84,16 @@
 //  counter.
 //
 /////////////////////////////////////////////////////////////////////////
-module irio(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
+module irio(CLK_I,RST,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,IRQ_O,DAT_I,DAT_O,clocks,pins);
     input  CLK_I;            // system clock
+    input  RST;              // system reset
     input  WE_I;             // direction of this transfer. Read=0; Write=1
     input  TGA_I;            // ==1 if reg access, ==0 if poll
     input  STB_I;            // ==1 if this peri is being addressed
     input  [7:0] ADR_I;      // address of target register
     output STALL_O;          // ==1 if we need more clk cycles to complete
     output ACK_O;            // ==1 if we claim the above address
+    output IRQ_O;            // ==1 if data ready for host
     input  [7:0] DAT_I;      // Data INto the peripheral;
     output [7:0] DAT_O;      // Data OUTput from the peripheral, = DAT_I if not us.
     input  [`MXCLK:0] clocks; // Array of clock pulses from 10ns to 1 second
@@ -140,6 +142,16 @@ module irio(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
 
     always @(posedge CLK_I)
     begin
+        if (RST)  // on reset
+        begin
+            state <= 0;       // Receiver is waiting for AGC pulse
+            inone <= 1;       // state 3 starts with the input high
+            in0 <= 0;         // Start assuming no IR signal present
+            data_ready <= 0;
+            main <= 0;
+            inxmit <= 0;
+        end
+
         // Get the 200 microsecond clock
         if (u100clk)
             pclk <= ~pclk;
@@ -352,19 +364,20 @@ module irio(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
                   | (TGA_I & myaddr & WE_I & ~(ADR_I[5:0] == 32)); // latch host write
 
     // Assign the outputs.
+    assign rxled = ~(((state != 0) && ~inxmit) || data_ready);
+    assign txled = ~inxmit;
+    assign irout = ~(inxmit & c38k & inone & (state != 1));
+
+    // Loop in-to-out where appropriate
     assign myaddr = (STB_I) && (ADR_I[7:5] == 0);
     assign DAT_O = (~myaddr) ? DAT_I :
                     (~TGA_I && myaddr && data_ready) ? 8'h20 :  // Send 32 bytes if ready
                     (TGA_I) ? {7'h0,rxout} : 
                     8'h00 ; 
 
-    // Loop in-to-out where appropriate
     assign STALL_O = 0;
     assign ACK_O = myaddr;
-
-    assign rxled = ~(((state != 0) && ~inxmit) || data_ready);
-    assign txled = ~inxmit;
-    assign irout = ~(inxmit & c38k & inone & (state != 1));
+    assign IRQ_O = data_ready;
 
 endmodule
 

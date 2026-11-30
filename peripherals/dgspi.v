@@ -59,16 +59,18 @@
 //`define CLK_100K     2'h3   // 100 KHz
 
 
-module dgspi(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins);
+module dgspi(CLK_I,RST,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,IRQ_O,DAT_I,DAT_O,clocks,pins);
     localparam LGMXPKT = 6;  // Log of maximum pkt size
     localparam MXPKT = (LGMXPKT ** 2);   // Maximum pkt size (= our buffer size)
     input  CLK_I;            // system clock
+    input  RST;              // system reset
     input  WE_I;             // direction of this transfer. Read=0; Write=1
     input  TGA_I;            // ==1 if reg access, ==0 if poll
     input  STB_I;            // ==1 if this peri is being addressed
     input  [7:0] ADR_I;      // address of target register
     output STALL_O;          // ==1 if we need more clk cycles to complete
     output ACK_O;            // ==1 if we claim the above address
+    output IRQ_O;            // ==1 if data ready for host
     input  [7:0] DAT_I;      // Data INto the peripheral;
     output [7:0] DAT_O;      // Data OUTput from the peripheral, = DAT_I if not us.
     input  [`MXCLK:0] clocks; // Array of clock pulses from 10ns to 1 second
@@ -147,12 +149,32 @@ module dgspi(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins)
                   (clksrc[1:0] == `CLK_100K) & (clkpre == 99) ? 0 :
                   clkpre + 1;
 
+        if (RST)  // on reset
+        begin
+            clksrc <= `CLK_1M;
+            csmode <= `CS_MODE_AL;
+            state <= `IDLE;
+            sndcnt <= 0;
+            meta <= 0;
+            clkpre <= 0;
+            state <= 0;
+            bytcnt <= 0;
+            bitcnt <= 0;
+            int_en <= 0;
+            int_pol <= 0;
+            int_pend <= 0;
+            rawsck <= 0;
+            sckpol <= 0;
+            polltime <= 0;
+            pollcnt <= 0;
+        end
+
         rawsck <= (clkpre == 0) ? ~rawsck : rawsck;
         if ((clkpre == 1) && (rawsck == 0))
             mosi <= rawmosi & (bytcnt < (sndcnt -1));
 
         // Handle write and read requests from the host
-        if (TGA_I & myaddr & WE_I)  // latch data on a write
+        else if (TGA_I & myaddr & WE_I)  // latch data on a write
         begin
             if (ADR_I[LGMXPKT-1:0] == 0)         // a config write
             begin
@@ -297,6 +319,7 @@ module dgspi(CLK_I,WE_I,TGA_I,STB_I,ADR_I,STALL_O,ACK_O,DAT_I,DAT_O,clocks,pins)
                     8'h00 ; 
     assign STALL_O = 0;
     assign ACK_O = myaddr;
+    assign IRQ_O = (state == `SNDRPLY);
 
 endmodule
 
