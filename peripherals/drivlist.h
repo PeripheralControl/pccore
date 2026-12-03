@@ -132,6 +132,7 @@ struct PDESC pdesc[] = {
     {"fgenR2R", 58, "fgenR2R", 0xff, 8 },
     {"fgenR3R", 59, "fgenR3R", 0xf, 4 },
     {"fgenPWM", 60, "fgenPWM", 0xf, 4 },
+    {"console", 60, "console", 0x0, 0 },
 };
 
 #define NPERI (sizeof(pdesc) / sizeof(struct PDESC))

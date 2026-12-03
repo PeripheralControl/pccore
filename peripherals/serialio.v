@@ -247,6 +247,7 @@ module hosttx(clk,strobe,buffull,datin,txd,baudrate);
         ratx = `LB2BUFSZ'h000;
         bitreg = 1'h0;
         baudcount = 2'h0;
+        sendbit = 1'b1;
     end
 
     always @(posedge clk)
